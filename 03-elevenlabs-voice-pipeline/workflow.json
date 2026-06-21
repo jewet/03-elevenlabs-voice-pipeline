@@ -1,0 +1,110 @@
+{
+  "name": "Text-to-Voice Content Pipeline (ElevenLabs)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "voice-content",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "2b2f3d20-0001-4b2b-9b22-000000000001",
+      "name": "Webhook - New Content",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "voice-content"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Chunk incoming text to stay under ElevenLabs' per-request character limit.\n// Splits on sentence boundaries so audio doesn't cut mid-word.\nconst MAX_CHARS = 4500;\nconst body = $input.first().json.body || $input.first().json;\nconst text = body.text || '';\n\nif (!text) {\n  throw new Error('No text provided in request body');\n}\n\nfunction chunkText(str, maxChars) {\n  if (str.length <= maxChars) return [str];\n  const sentences = str.match(/[^.!?]+[.!?]+|\\S+$/g) || [str];\n  const chunks = [];\n  let current = '';\n  for (const s of sentences) {\n    if ((current + s).length > maxChars) {\n      if (current) chunks.push(current.trim());\n      current = s;\n    } else {\n      current += s;\n    }\n  }\n  if (current.trim()) chunks.push(current.trim());\n  return chunks;\n}\n\nconst chunks = chunkText(text, MAX_CHARS);\n\nreturn chunks.map((chunk, i) => ({\n  json: {\n    chunk_index: i,\n    total_chunks: chunks.length,\n    text: chunk,\n    title: body.title || 'untitled-content'\n  }\n}));"
+      },
+      "id": "2b2f3d20-0002-4b2b-9b22-000000000002",
+      "name": "Chunk Text",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.elevenlabs.io/v1/text-to-speech/YOUR_VOICE_ID",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "Accept", "value": "audio/mpeg" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  text: $json.text,\n  model_id: \"eleven_multilingual_v2\",\n  voice_settings: {\n    stability: 0.45,\n    similarity_boost: 0.8,\n    style: 0.3,\n    use_speaker_boost: true\n  }\n}) }}",
+        "options": {
+          "response": { "response": { "responseFormat": "file" } }
+        }
+      },
+      "id": "2b2f3d20-0003-4b2b-9b22-000000000003",
+      "name": "ElevenLabs - Synthesize Speech",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "toFile",
+        "binaryPropertyName": "data",
+        "fileName": "={{ $json.title }}-part{{ $json.chunk_index }}.mp3"
+      },
+      "id": "2b2f3d20-0004-4b2b-9b22-000000000004",
+      "name": "Save Audio File",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": { "mode": "name", "value": "content-pipeline" },
+        "text": "=:loud_sound: Voice content ready: *{{$json.title}}* (part {{$json.chunk_index + 1}} of {{$json.total_chunks}})",
+        "otherOptions": {}
+      },
+      "id": "2b2f3d20-0005-4b2b-9b22-000000000005",
+      "name": "Slack - Notify Ready",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'queued', chunks: $json.total_chunks } }}"
+      },
+      "id": "2b2f3d20-0006-4b2b-9b22-000000000006",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1340, 300]
+    }
+  ],
+  "connections": {
+    "Webhook - New Content": {
+      "main": [[{ "node": "Chunk Text", "type": "main", "index": 0 }]]
+    },
+    "Chunk Text": {
+      "main": [[{ "node": "ElevenLabs - Synthesize Speech", "type": "main", "index": 0 }]]
+    },
+    "ElevenLabs - Synthesize Speech": {
+      "main": [[{ "node": "Save Audio File", "type": "main", "index": 0 }]]
+    },
+    "Save Audio File": {
+      "main": [[{ "node": "Slack - Notify Ready", "type": "main", "index": 0 }]]
+    },
+    "Slack - Notify Ready": {
+      "main": [[{ "node": "Respond to Webhook", "type": "main", "index": 0 }]]
+    }
+  },
+  "pinData": {},
+  "settings": { "executionOrder": "v1" }
+}

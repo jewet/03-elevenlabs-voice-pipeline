@@ -1,0 +1,15 @@
+{
+  "name": "elevenlabs-voice-pipeline",
+  "version": "1.0.0",
+  "description": "Standalone Node.js text-to-speech pipeline using the ElevenLabs API",
+  "main": "elevenlabs-tts.js",
+  "scripts": {
+    "start": "node elevenlabs-tts.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
